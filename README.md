@@ -18,6 +18,8 @@ On the release page, choose your computer in the download table, or expand **Ass
 | [AppImage](docs/install-appimage.md) | Download the `.AppImage` and run its built-in installer. |
 | [Ubuntu 26.04 archive](docs/install-linux-archive.md) | Extract the `-linux-x64.tar.gz` and run `./install.sh`. |
 
+[Install and upgrade from the VDM Linux feeds](docs/install-vdm.md).
+
 The Linux packages are for Intel and AMD 64-bit desktops. Connect to the internet when you first open Playground.
 
 [Use JoomEngine](docs/using.md) · [Verify a download](docs/install-verify.md) · [Get help](docs/troubleshooting.md) · [Contribute](docs/contributing.md) · [Release and store publishing](docs/publishing.md)
