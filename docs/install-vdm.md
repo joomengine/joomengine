@@ -104,11 +104,12 @@ Install with `sudo pacman -Syu vdm-joomengine/joomengine`. Upgrade with
 Set the HTTPS origin in `VDM_PACKAGES_URL`, the Gitea publishing username in
 `VDM_PACKAGES_USE`, and the package-write token in `VDM_PACKAGES_TOKE`. Protect the
 `vdm-packages` environment for approved stable version tags. Record the reviewed
-public key fingerprints in `VDM_PACKAGES_DEB_FINGERPRINT`,
+public key fingerprints as repository or organization variables in `VDM_PACKAGES_DEB_FINGERPRINT`,
 `VDM_PACKAGES_RPM_FINGERPRINT`, and `VDM_PACKAGES_ARCH_FINGERPRINT` and in the
 GitHub release notes.
 
 Set up the feed before cutting the first release that uses it. The GitHub stable
-release waits for registry verification when `VDM_PACKAGES_URL` is set. This
+release waits for registry verification once the URL and all three fingerprint
+variables are set. This
 lets the GitHub release serve the exact signed RPM bytes available from the feed.
 Start with a new stable version so previously released files remain immutable.

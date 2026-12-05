@@ -89,7 +89,10 @@ jobs:
     if: >-
       github.repository == 'joomengine/joomengine' &&
       needs.checks.outputs.release-tag == 'true' &&
-      vars.VDM_PACKAGES_URL != ''
+      vars.VDM_PACKAGES_URL != '' &&
+      vars.VDM_PACKAGES_DEB_FINGERPRINT != '' &&
+      vars.VDM_PACKAGES_RPM_FINGERPRINT != '' &&
+      vars.VDM_PACKAGES_ARCH_FINGERPRINT != ''
     needs: [checks, downloads]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
