@@ -5,10 +5,9 @@ lists packages available after the first successful stable publication. The desk
 package is named `joomengine`. The initial targets are Debian 13 (amd64),
 Fedora 44 (x86_64), and Arch Linux (x86_64).
 
-Use the GitHub release notes to confirm the reviewed fingerprint for your package
-format before trusting a repository key. The first publication still needs
-maintainer review of those fingerprints and installation from the live feeds.
-[GitHub releases](https://github.com/joomengine/joomengine/releases)
+Before trusting a key, compare its primary fingerprint with the entry for your
+package format in [JoomEngine's signing-key fingerprints](../.github/vdm-package-fingerprints).
+The tagged source on GitHub records the fingerprints used to verify that release.
 
 Set the public registry URL in your shell:
 
@@ -102,14 +101,15 @@ Install with `sudo pacman -Syu vdm-joomengine/joomengine`. Upgrade with
 ## Release configuration
 
 Set the HTTPS origin in `VDM_PACKAGES_URL`, the Gitea publishing username in
-`VDM_PACKAGES_USE`, and the package-write token in `VDM_PACKAGES_TOKE`. Protect the
-`vdm-packages` environment for approved stable version tags. Record the reviewed
-public key fingerprints as repository or organization variables in `VDM_PACKAGES_DEB_FINGERPRINT`,
-`VDM_PACKAGES_RPM_FINGERPRINT`, and `VDM_PACKAGES_ARCH_FINGERPRINT` and in the
-GitHub release notes.
+`VDM_PACKAGES_USER` (both organization variables), and the Gitea token with
+package-write access to the `joomengine` owner in the organization secret
+`VDM_PACKAGES_TOKEN`. The stable-tag publication job uses the `vdm-packages`
+GitHub environment and checks the registry keys against the fingerprint file in
+the tagged source. Review any key rotation in that file before tagging a release.
 
-Set up the feed before cutting the first release that uses it. The GitHub stable
-release waits for registry verification once the URL and all three fingerprint
-variables are set. This
-lets the GitHub release serve the exact signed RPM bytes available from the feed.
-Start with a new stable version so previously released files remain immutable.
+Cut a new stable version for the first publication. The workflow verifies the
+anonymous package downloads and their provenance, then publishes the signed
+Fedora RPM and its checksum on GitHub. After a second version reaches each feed,
+upgrade through the same package manager, open **JoomEngine**, and confirm that
+the previously saved Joomla site and database are still available.
+[Workspace guide](using.md#keep-your-workspace)

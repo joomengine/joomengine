@@ -6,15 +6,20 @@ umask 077
 
 [[ $# == 6 ]] || { echo 'Usage: publish-vdm-package.sh ASSET UPLOAD_PATH DOWNLOAD_PATH KEY_PATH FINGERPRINT OUTPUT_DIR' >&2; exit 2; }
 asset=$1 upload=$2 download=$3 key=$4 fingerprint=$5 output=$6
+: "${VDM_PACKAGES_URL:?Gitea HTTPS origin required}" "${VDM_PACKAGES_USER:?Gitea publishing username required}" "${VDM_PACKAGES_TOKEN:?Gitea package write token required}"
 origin=${VDM_PACKAGES_URL%/}
-[[ $origin =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]
+[[ $origin =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || { echo 'VDM_PACKAGES_URL must be an HTTPS origin' >&2; exit 1; }
+[[ -f $asset && ! -L $asset ]] || { echo "Missing release package: $asset" >&2; exit 1; }
 [[ $fingerprint =~ ^([A-F0-9]{40}|[A-F0-9]{64})$ ]] || { echo "Missing reviewed fingerprint for $key" >&2; exit 1; }
-: "${VDM_PACKAGES_USE:?Gitea publishing username required}" "${VDM_PACKAGES_TOKE:?Gitea package write token required}"
+case "$key" in
+    debian/repository.key|rpm/repository.key|arch/repository.key) ;;
+    *) echo "Unknown registry signing key: $key" >&2; exit 1 ;;
+esac
 registry="$origin/api/packages/joomengine"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 curl_args=(--disable --silent --show-error --proto '=https' --connect-timeout 15 --max-time 180)
-public=(curl "${curl_args[@]}" --location --proto-redir '=https')
+public=(curl "${curl_args[@]}" --location --proto-redir '=https' --retry 2 --retry-max-time 45)
 "${public[@]}" --fail --output "$work/key" "$registry/$key"
 mkdir -m 700 "$work/gnupg"
 actual=$(gpg --homedir "$work/gnupg" --batch --with-colons --show-keys "$work/key" |
@@ -28,7 +33,7 @@ status=$(fetch)
 case "$status" in
     200) ;;
     404)
-        upload_status=$(curl "${curl_args[@]}" --user "$VDM_PACKAGES_USE:$VDM_PACKAGES_TOKE" \
+        upload_status=$(curl "${curl_args[@]}" --user "$VDM_PACKAGES_USER:$VDM_PACKAGES_TOKEN" \
             --upload-file "$asset" --output /dev/null --write-out '%{http_code}' "$registry/$upload") || upload_status=000
         case "$upload_status" in
             201|409|000|5??) ;;
@@ -79,8 +84,9 @@ PY
     arch/*)
         cmp "$asset" "$work/package"
         "${public[@]}" --fail --output "$work/package.sig" "$registry/$download.sig"
-        gpg --homedir "$work/gnupg" --batch --import "$work/key"
-        gpg --homedir "$work/gnupg" --batch --verify "$work/package.sig" "$work/package"
+        gpg --homedir "$work/gnupg" --batch --dearmor --output "$work/registry.gpg" "$work/key"
+        gpg --homedir "$work/gnupg" --batch --no-default-keyring --keyring "$work/registry.gpg" \
+            --verify "$work/package.sig" "$work/package"
         ;;
     *) cmp "$asset" "$work/package" ;;
 esac
@@ -90,5 +96,5 @@ mv -- "$work/package" "$output/$name"
 digest=$(sha256sum "$output/$name")
 printf '%s  %s\n' "${digest%% *}" "$registry/$download"
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
-    printf -- '- [%s](%s) · SHA-256 `%s`\n' "$name" "$registry/$download" "${digest%% *}" >>"$GITHUB_STEP_SUMMARY"
+    printf -- '- [%s](%s) · SHA-256 %s\n' "$name" "$registry/$download" "${digest%% *}" >>"$GITHUB_STEP_SUMMARY"
 fi

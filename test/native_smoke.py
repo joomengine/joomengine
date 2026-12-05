@@ -83,7 +83,7 @@ def require_probe_volume(directory):
             raise RuntimeError('The requested 10 GiB probe needs a volume that supports sparse files.')
 
 
-def exercise(binary, work, identifier, mode, *, native_chooser=False, import_key=None, check_storage=False):
+def exercise(binary, work, identifier, mode, *, native_chooser=False, import_key=None, check_storage=False, profile=None):
     write = mode == 'write'
     log = work / (mode + '.log')
     gate = work / (mode + '.ready')
@@ -100,7 +100,7 @@ def exercise(binary, work, identifier, mode, *, native_chooser=False, import_key
         'JOOMENGINE_QA_ID': identifier,
         'JOOMENGINE_QA_PHASE': mode,
         'JOOMENGINE_QA_SCRIPT': str(script),
-        'JOOMENGINE_QA_PROFILE': str(work / 'profile'),
+        'JOOMENGINE_QA_PROFILE': str(profile if profile is not None else work / 'profile'),
         'JOOMENGINE_QA_EXPORT': str(bundle),
         'JOOMENGINE_QA_GATE': str(gate),
         'JOOMENGINE_QA_LOG': str(log),

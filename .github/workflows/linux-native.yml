@@ -20,16 +20,22 @@ jobs:
             image: debian:trixie
             artifact: linux-deb
             extension: deb
+            previous: joomengine_0.2.0-1_amd64.deb
+            previous_sha256: b332b57beec17ffbe76b2f909a1c5722bf21b158b20fa4384b0f368da586ad70
           - distro: fedora
             title: Fedora 44 RPM (x86-64)
             image: registry.fedoraproject.org/fedora:44
             artifact: linux-rpm
             extension: rpm
+            previous: joomengine-0.2.0-1.fc44.x86_64.rpm
+            previous_sha256: f577299566509e7fae954af06a60906b3c2729e6966a5758d02264e0747afe46
           - distro: arch
             title: Arch Linux package (x86-64)
             image: archlinux:base
             artifact: linux-arch
             extension: pkg.tar.zst
+            previous: joomengine-0.2.0-1-x86_64.pkg.tar.zst
+            previous_sha256: a6bc654c672110aa59241d392008f56e18ecd1be82a643426a351cc16f8d998b
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,7 +54,19 @@ jobs:
           docker run --rm -v "$PWD:/checkout:ro" -v "$output:/out" \
             -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" "$IMAGE" \
             bash /checkout/.github/scripts/build-native-distro.sh "$DISTRO"
-      - name: Install and test on a clean distribution
+      - name: Download the released package for the upgrade test
+        env:
+          ASSET: ${{ matrix.previous }}
+          SHA256: ${{ matrix.previous_sha256 }}
+        run: |
+          set -euo pipefail
+          dpkg --compare-versions "$(cat VERSION)" gt 0.2.0
+          mkdir "$RUNNER_TEMP/joomengine-native/previous"
+          cd "$RUNNER_TEMP/joomengine-native/previous"
+          curl --fail --location --silent --show-error --retry 3 --output "$ASSET" \
+            "https://github.com/joomengine/joomengine/releases/download/v0.2.0/$ASSET"
+          printf '%s  %s\n' "$SHA256" "$ASSET" | sha256sum --check --strict
+      - name: Test a clean installation and an upgrade with a saved workspace
         env:
           IMAGE: ${{ matrix.image }}
           DISTRO: ${{ matrix.distro }}
@@ -56,9 +74,11 @@ jobs:
           # Chromium creates its own renderer sandbox with Linux namespaces.
           # Permit that on this ephemeral test VM. Keep the app unprivileged
           # and its Chromium sandbox enabled, as on an installed desktop.
-          docker run --rm --shm-size=1g --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
-            -v "$PWD:/checkout:ro" -v "$RUNNER_TEMP/joomengine-native:/out:ro" \
-            "$IMAGE" bash /checkout/.github/scripts/test-native-distro.sh "$DISTRO"
+          for scenario in clean upgrade; do
+            docker run --rm --shm-size=1g --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+              -v "$PWD:/checkout:ro" -v "$RUNNER_TEMP/joomengine-native:/out:ro" \
+              "$IMAGE" bash /checkout/.github/scripts/test-native-distro.sh "$DISTRO" "$scenario"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}

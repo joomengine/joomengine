@@ -37,6 +37,8 @@ def notes(version, tag, repo, commit, run):
     ]
     for platform, link, guide in options:
         lines.append(f"| {platform} | {link} | [How to install]({docs}/{guide}) |")
+    if not preview and repo == "joomengine/joomengine":
+        lines += ["", f"[Install from the signed Debian, Fedora or Arch repository]({docs}/install-vdm.md)."]
     lines += [
         "", f"[SHA-256 checksums]({assets}/SHA256SUMS) · [How to verify a download]({docs}/install-verify.md) · [All guides]({docs}/README.md)",
         "", "To verify the GitHub build signature, download `SHA256SUMS` and run this command in its folder. "
