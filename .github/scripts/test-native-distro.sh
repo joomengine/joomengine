@@ -49,7 +49,9 @@ install_package() {
     test -f /usr/share/metainfo/org.joomengine.app.metainfo.xml
 }
 
-dbus-uuidgen --ensure=/etc/machine-id
+if [[ ! -s /etc/machine-id ]]; then
+    dbus-uuidgen > /etc/machine-id
+fi
 useradd --create-home desktop
 install -d -m 0700 -o desktop -g desktop /tmp/desktop-runtime
 cd /tmp

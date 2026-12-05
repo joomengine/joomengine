@@ -91,7 +91,9 @@ download=$(find "$work/cache" -type f -name "$filename")
 [[ -f $download ]] || { echo "Expected one cached copy of $filename under $work/cache" >&2; exit 1; }
 cmp "/verified/$filename" "$download"
 sha256sum "$download"
-dbus-uuidgen --ensure=/etc/machine-id
+if [[ ! -s /etc/machine-id ]]; then
+    dbus-uuidgen > /etc/machine-id
+fi
 useradd --create-home desktop
 install -d -m 0700 -o desktop -g desktop /tmp/desktop-runtime
 cd /tmp
