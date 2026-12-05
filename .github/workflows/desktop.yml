@@ -27,6 +27,8 @@ jobs:
           "$RUNNER_TEMP/policy"
       - name: Check downloadable assets and upload verification
         run: python3 test/release_assets.py
+      - name: Exercise VDM publication and retries offline
+        run: bash test/publish-vdm-package.sh
       - name: Check tag against package version
         id: tag
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v')
@@ -88,11 +90,7 @@ jobs:
     name: Publish tested stable Linux packages to VDM
     if: >-
       github.repository == 'joomengine/joomengine' &&
-      needs.checks.outputs.release-tag == 'true' &&
-      vars.VDM_PACKAGES_URL != '' &&
-      vars.VDM_PACKAGES_DEB_FINGERPRINT != '' &&
-      vars.VDM_PACKAGES_RPM_FINGERPRINT != '' &&
-      vars.VDM_PACKAGES_ARCH_FINGERPRINT != ''
+      needs.checks.outputs.release-tag == 'true'
     needs: [checks, downloads]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -140,33 +138,25 @@ jobs:
       - name: Upload and verify public registry packages
         env:
           VDM_PACKAGES_URL: ${{ vars.VDM_PACKAGES_URL }}
-          VDM_PACKAGES_USE: ${{ vars.VDM_PACKAGES_USE }}
-          VDM_PACKAGES_TOKE: ${{ secrets.VDM_PACKAGES_TOKE }}
-          DEB_FINGERPRINT: ${{ vars.VDM_PACKAGES_DEB_FINGERPRINT }}
-          RPM_FINGERPRINT: ${{ vars.VDM_PACKAGES_RPM_FINGERPRINT }}
-          ARCH_FINGERPRINT: ${{ vars.VDM_PACKAGES_ARCH_FINGERPRINT }}
+          VDM_PACKAGES_USER: ${{ vars.VDM_PACKAGES_USER }}
+          VDM_PACKAGES_TOKEN: ${{ secrets.VDM_PACKAGES_TOKEN }}
         run: |
           set -euo pipefail
-          for fingerprint in "$DEB_FINGERPRINT" "$RPM_FINGERPRINT" "$ARCH_FINGERPRINT"; do
-            [[ $fingerprint =~ ^([A-F0-9]{40}|[A-F0-9]{64})$ ]] || {
-              echo 'Set the reviewed VDM Debian, RPM and Arch fingerprints before publishing.' >&2
-              exit 1
-            }
-          done
           version=$(cat VERSION)
-          tested="$RUNNER_TEMP/tested"
-          verified="$RUNNER_TEMP/verified"
+          publish() {
+            local format=$1 file=$2 upload=$3 download=$4 fingerprint
+            fingerprint=$(awk -v format="$format" '$1 == format {print $2}' .github/vdm-package-fingerprints)
+            bash scripts/publish-vdm-package.sh "$RUNNER_TEMP/tested/$file" "$upload" "$download" \
+              "$format/repository.key" "$fingerprint" "$RUNNER_TEMP/verified"
+          }
           deb="joomengine_${version}-1_amd64.deb"
           rpm="joomengine-${version}-1.fc44.x86_64.rpm"
           arch="joomengine-${version}-1-x86_64.pkg.tar.zst"
           printf 'Release %s · Commit %s · [Workflow run](%s/%s/actions/runs/%s)\n\n' \
             "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
-          bash scripts/publish-vdm-package.sh "$tested/$deb" debian/pool/trixie/main/upload \
-            "debian/pool/trixie/main/$deb" debian/repository.key "$DEB_FINGERPRINT" "$verified"
-          bash scripts/publish-vdm-package.sh "$tested/$rpm" 'rpm/fedora44/upload?sign=true' \
-            "rpm/fedora44/package/joomengine/${version}-1.fc44/x86_64/$rpm" rpm/repository.key "$RPM_FINGERPRINT" "$verified"
-          bash scripts/publish-vdm-package.sh "$tested/$arch" arch/stable \
-            "arch/stable/x86_64/$arch" arch/repository.key "$ARCH_FINGERPRINT" "$verified"
+          publish debian "$deb" debian/pool/trixie/main/upload "debian/pool/trixie/main/$deb"
+          publish rpm "$rpm" 'rpm/fedora44/upload?sign=true' "rpm/fedora44/package/joomengine/${version}-1.fc44/x86_64/$rpm"
+          publish arch "$arch" arch/stable "arch/stable/x86_64/$arch"
       - name: Attest the public registry files
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -188,14 +178,48 @@ jobs:
           path: ${{ runner.temp }}/verified/
           if-no-files-found: error
 
+  vdm-install:
+    name: Install from the public ${{ matrix.distro }} feed
+    needs: vdm-packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: debian
+            image: debian:trixie
+          - distro: fedora
+            image: registry.fedoraproject.org/fedora:44
+          - distro: arch
+            image: archlinux:base
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: vdm-native
+          path: ${{ runner.temp }}/verified
+      - name: Verify the signed repository and launch the installed desktop
+        env:
+          DISTRO: ${{ matrix.distro }}
+          IMAGE: ${{ matrix.image }}
+          VDM_PACKAGES_URL: ${{ vars.VDM_PACKAGES_URL }}
+        run: |
+          docker run --rm --shm-size=1g --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            -v "$PWD:/checkout:ro" -v "$RUNNER_TEMP/verified:/verified:ro" -e VDM_PACKAGES_URL \
+            "$IMAGE" bash /checkout/.github/scripts/test-vdm-feed.sh "$DISTRO"
+
   release:
     name: Publish verified GitHub downloads
     if: >-
       !cancelled() && needs.downloads.result == 'success' &&
-      (needs.vdm-packages.result == 'success' || needs.vdm-packages.result == 'skipped') &&
+      ((needs.vdm-packages.result == 'success' && needs.vdm-install.result == 'success') ||
+       (needs.vdm-packages.result == 'skipped' && needs.vdm-install.result == 'skipped')) &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [downloads, vdm-packages]
+    needs: [downloads, vdm-packages, vdm-install]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -224,8 +248,13 @@ jobs:
           dir="$RUNNER_TEMP/downloads"
           rpm="joomengine-$(cat VERSION)-1.fc44.x86_64.rpm"
           cp "$RUNNER_TEMP/inputs/vdm-native/$rpm" "$dir/$rpm"
-          (cd "$dir" && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\0' |
-            sort -z | xargs -0 sha256sum -- > SHA256SUMS)
+          digest=$(sha256sum "$dir/$rpm")
+          awk -v rpm="$rpm" -v digest="${digest%% *}" '
+            $2 == rpm { $0 = digest "  " rpm; matches++ }
+            { print }
+            END { if (matches != 1) exit 1 }
+          ' "$dir/SHA256SUMS" > "$RUNNER_TEMP/signed-SHA256SUMS"
+          mv "$RUNNER_TEMP/signed-SHA256SUMS" "$dir/SHA256SUMS"
       - name: Prepare the draft or verify the existing public release
         id: publication
         env:
